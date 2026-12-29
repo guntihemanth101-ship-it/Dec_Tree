@@ -1,0 +1,124 @@
+from pathlib import Path
+
+import joblib
+import pandas as pd
+import streamlit as st
+
+
+st.set_page_config(
+    page_title="Loan Risk Prediction",
+    page_icon="📈",
+    layout="centered",
+)
+
+MODEL_PATH = Path(__file__).resolve().parent / "decision_tree_model.pkl"
+FEATURES = [
+    "Age",
+    "Annual_Income",
+    "Loan_Amount",
+    "Credit_Score",
+    "Employment_Years",
+]
+
+
+@st.cache_resource
+def load_model(path: str):
+    return joblib.load(path)
+
+
+st.title("Loan Risk Prediction")
+st.caption("A decision tree classification demo")
+
+if not MODEL_PATH.is_file():
+    st.error(
+        f"Model file not found: {MODEL_PATH.name}. "
+        "Keep decision_tree_model.pkl in the same folder as this app."
+    )
+    st.stop()
+
+try:
+    model = load_model(str(MODEL_PATH))
+except Exception as exc:
+    st.error(f"The model could not be loaded: {exc}")
+    st.stop()
+
+if getattr(model, "n_features_in_", None) != len(FEATURES):
+    st.error(
+        "This model does not match the app inputs. "
+        "Use the classifier model trained with the five features shown below."
+    )
+    st.stop()
+
+if hasattr(model, "feature_names_in_") and list(model.feature_names_in_) != FEATURES:
+    st.error("The model's feature names or order do not match this app.")
+    st.stop()
+
+st.write(
+    "Enter the customer details in the sidebar, then select **Predict risk** "
+    "to see the model's predicted category."
+)
+
+with st.sidebar:
+    st.header("Customer details")
+    with st.form("risk_prediction_form"):
+        age = st.slider("Age", min_value=18, max_value=75, value=35, format="%d years")
+        income = st.number_input(
+            "Annual income",
+            min_value=10_000,
+            max_value=1_000_000,
+            value=50_000,
+            step=5_000,
+            format="%d",
+        )
+        loan_amount = st.number_input(
+            "Loan amount",
+            min_value=50_000,
+            max_value=3_000_000,
+            value=300_000,
+            step=10_000,
+            format="%d",
+        )
+        credit_score = st.slider(
+            "Credit score", min_value=300, max_value=850, value=650
+        )
+        employment_years = st.slider(
+            "Employment years", min_value=0, max_value=45, value=5
+        )
+        submitted = st.form_submit_button(
+            "Predict risk", type="primary", use_container_width=True
+        )
+
+if submitted:
+    row = pd.DataFrame(
+        [[age, income, loan_amount, credit_score, employment_years]],
+        columns=FEATURES,
+    )
+    try:
+        prediction = model.predict(row)[0]
+    except Exception as exc:
+        st.error(f"Prediction failed: {exc}")
+        st.stop()
+
+    st.subheader("Prediction")
+    st.success(f"Predicted risk category: **{prediction}**")
+
+    if hasattr(model, "predict_proba") and hasattr(model, "classes_"):
+        probabilities = model.predict_proba(row)[0]
+        probability_table = pd.DataFrame(
+            {"Model probability": probabilities},
+            index=[str(label).replace("_", " ") for label in model.classes_],
+        )
+        probability_table.index.name = "Risk category"
+        st.caption("These values are model probabilities, not guaranteed outcomes.")
+        st.bar_chart(probability_table)
+
+with st.expander("About this demo"):
+    st.write(
+        "This decision tree was trained on the project's decision_tree.csv data "
+        "using age, annual income, loan amount, credit score, and employment years. "
+        "Its output is a data-science demonstration and should not be used as a "
+        "real lending decision."
+    )
+
+st.divider()
+st.caption("Decision Tree | Multi-class classification")
